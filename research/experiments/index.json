@@ -183,6 +183,15 @@
       "issue": "https://github.com/Judecoodingspace/LRCP/issues/16",
       "result": "200 条原序和 200 条交换全部通过，另有 8 条重复。D_orig/D_swap/D_balanced AP70 为 +1.409574/+1.508099/+1.458836 个百分点，K +0.098525。",
       "conclusion": "场景 6 剔除后均衡差 −0.493916。72/200 个槽位对照有离散变化。投影前差与槽嵌入差吻合，单模块对 AP 的贡献待验证。"
+    },
+    {
+      "id": "rd4-d3-r2-compensation-strength-prep",
+      "title": "RD4-D3-R2-PREP｜MetaFlow 补偿强度与来源级干预",
+      "status": "READY_FOR_MANUAL_STRENGTH_VALIDATION",
+      "run_id": "RD4D3R2PREP_20261201_4KVCqI",
+      "report": "rd4-d3-r2-compensation-strength-prep.md",
+      "result": "560 条历史端点通过 CPU 复算，正式新增 0/728，控制 0/12，新增 forward 0/740。",
+      "conclusion": "28 帧原队列。控制门禁 20 次，保留来源互换和预注册强度。等待 Notebook 用户手动启动。"
     }
   ],
   "formal_pilot_remaining": 0,
