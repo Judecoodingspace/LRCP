@@ -1,6 +1,6 @@
-# Notebook SSH、反向代理与 Codex 恢复操作手册（Windows → Linux）
+# Notebook SSH、反向代理、Codex 与 Antigravity 恢复操作手册（Windows → Linux）
 
-> 版本：2026-11-30。适用于 LRCP 实验 Notebook 被释放、重建或更换 Windows 工作主机后的远程开发恢复。本手册基于一次已成功登录 SSH、通过代理访问 OpenAI、并正常使用 Codex 的实际操作记录。实际环境变化时以现场测试为准。
+> 更新：2026-12-01。适用于 LRCP 实验 Notebook 被释放、重建或更换 Windows 工作主机后的远程开发恢复。2026-11-30 已验证 SSH、OpenAI 代理和 Codex；2026-12-01 补充 Antigravity 远程代理修复案例（第 8.2 节）。两次均由用户确认工具正常使用。实际环境变化时以现场测试为准。
 
 ## 1. 目标与配置原理
 
@@ -9,7 +9,7 @@ Notebook 可以通过 SSH 接受 Windows 端发起的连接，但不一定可以
 ```text
 Windows VS Code / OpenSSH ──SSH:22──> Linux Notebook
 
-Notebook Codex / curl
+Notebook Codex / Antigravity / curl
   → Notebook 127.0.0.1:19080
   → SSH 反向转发（RemoteForward）
   → Windows 127.0.0.1:12450（SakuraCat HTTP/Mixed 端口）
@@ -28,6 +28,7 @@ Notebook Codex / curl
 | Windows HTTP/Mixed 代理 | `127.0.0.1:12450` | 每台主机现场确认；另一台曾使用 12451 |
 | Notebook 反向代理 | `127.0.0.1:19080` | 检查是否被占用 |
 | Codex 配置 | `~/.codex/.env` | 新 Notebook 需检查或重建 |
+| Antigravity 代理配置 | VS Code Remote Settings JSON（第 8.2 节） | 更换实例或主机后检查 |
 
 本仓库公开，因此不记录实际内网地址、个人目录名、密钥内容、认证 Cookie、OAuth Token 或真实连接日志。以下命令中的地址占位符必须替换；端口如有变化应同步修改。
 
@@ -253,6 +254,80 @@ done
 - 若是本地扩展宿主，确认 Windows 的代理设置及实际进程环境；若为远程宿主，则确保远程代理可用且按对应版本的官方方式传递环境。不要通过关闭 TLS 校验或复制认证文件绕过登录。
 - 如果重载窗口无效，先保存工作并确认无重要远程任务受影响，再按需要断开并重新连接远程窗口；进一步重启 VS Code Server 前应评估是否影响其他连接和训练任务。
 
+### 8.2 Antigravity：远程扩展继承本地代理导致启动失败（2026-12-01 实测已解决）
+
+适用场景：Windows 主机通过 VS Code Remote-SSH 连接算力平台的 Linux Notebook，Antigravity 安装于远端。已有第 4–5 节的 SSH 反向代理；Codex 与 Antigravity 可以共用这条链路。
+
+**实际故障**：Antigravity 面板显示 `Couldn't load this view`，获取 Linux AMD64 CLI 更新清单失败，错误为 `fetch failed; cause: connect ECONNREFUSED 127.0.0.1:12450`。
+
+远程进程的 127.0.0.1 指向 Notebook 自己。12450 在此前配置中是 Windows 代理端口；Notebook 的代理入口是 19080。故障表现与远程扩展错误使用本地代理配置一致。没有单独读取故障进程环境，因此不把代理配置来源视为已独立证实。`~/.codex/.env` 是 Codex 的专用配置，不保证 Antigravity 会读取。
+
+**步骤 A：先诊断，不修改已正常运行的 SSH 或 Codex。** 以下三条命令在 VS Code 的远程 Linux 终端中执行：
+
+```bash
+ss -lntp | grep -E ':(12450|12451|19080)\b'
+env | grep -iE '^(http_proxy|https_proxy|all_proxy|no_proxy)='
+curl -sS -o /dev/null --connect-timeout 10 --max-time 30 -x http://127.0.0.1:19080 -w 'HTTP=%{http_code} CONNECT=%{http_connect}\n' https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/linux_amd64.json
+```
+
+第三条命令使用当次报错中的公开更新清单 URL。若以后版本更换服务地址或平台架构，以当前实际报错中的 HTTPS URL 为准；不要盲目使用旧地址。不要将含认证信息的 URL 或环境变量输出上传到公开仓库。
+
+| 检查项 | 2026-12-01 实际结果 | 判断 |
+| --- | --- | --- |
+| Notebook 19080 | 127.0.0.1:19080 LISTEN，sshd-session | 转发入口存在 |
+| Notebook 12450 / 12451 | 未监听 | Windows 端口无需在 Notebook 重复监听 |
+| 当前 shell 代理变量 | 无输出 | 当前 shell 未加载代理变量；不代表扩展宿主环境为空 |
+| Antigravity 更新清单 | HTTP=200 CONNECT=200 | 现有 19080 转发可以访问目标服务 |
+
+若 19080 不监听或目标请求失败，先返回第 3–5 节排查 Windows 代理端口、SSH 会话及目标服务连通性。若 HTTP=200 CONNECT=200，但扩展仍尝试连接 12450，则优先进行步骤 B。
+
+**步骤 B：修改 VS Code 的远程设置。**
+
+1. 在已经连接 Notebook 的远程 VS Code 窗口按 Ctrl+Shift+P。
+2. 搜索并选择 `Preferences: Open Remote Settings (JSON)`。必须是 Remote Settings，避免把 Notebook 的 19080 写进 Windows 本地 User Settings 或共享 Workspace Settings。
+3. 将下列四项合并到原有 JSON/JSONC 对象中。若字段已存在，修改原字段值；保留其他设置，避免重复键。
+
+```json
+{
+    "http.useLocalProxyConfiguration": false,
+    "http.proxy": "http://127.0.0.1:19080",
+    "http.proxySupport": "override",
+    "http.proxyStrictSSL": true
+}
+```
+
+| 设置 | 用途 |
+| --- | --- |
+| http.useLocalProxyConfiguration | 禁止远端继承 Windows 本地代理配置 |
+| http.proxy | 指定 Notebook 回环代理入口；这里不是 Windows 的 12450/12451 |
+| http.proxySupport | 使用 VS Code 扩展代理支持的 override 模式 |
+| http.proxyStrictSSL | 保持 TLS 证书校验 |
+
+如远程端口已更换，应同步修改 http.proxy。不要关闭 TLS 校验；不要为了适配扩展而额外开放远程代理到 0.0.0.0。不同 VS Code 或扩展版本的代理实现可能不同。
+
+**步骤 C：保存并验收。** 按 Ctrl+Shift+P，执行 `Developer: Reload Window`，重新打开 Antigravity，若仍显示旧错误则点击 `Try again`。检查面板是否成功加载、必要时按正常认证流程登录，并进行一次实际使用测试。
+
+实测结果：按照上述远程设置修复路径，用户于 2026-12-01 确认 Antigravity 可以正常使用。未单独采集修复后的扩展宿主进程环境、扩展版本及逐项运行日志，故不声称已独立验证每个字段的作用或所有版本均适用。
+
+**步骤 D：仅在仍失败时继续定位。**
+
+- 若仍然 ECONNREFUSED 12450，检查远程设置是否生效、有无其他代理设置覆盖以及扩展实际运行位置。可以结合第 8.1 节的进程环境检查方法，仅查看相关代理变量并脱敏；不要直接导出全部环境。
+- 若连接目标已改为 19080 但仍然失败，复测步骤 A；按具体 HTTP 状态、TLS 或认证错误定位，避免把所有故障归结为端口错误。
+- 暂不修改 /etc/environment、.bashrc 或全局 Windows 代理，也不直接杀掉所有 sshd、VS Code Server 进程。重启远程服务前先确认是否会影响训练及其他会话。
+
+**与 Codex 共存的最终结构**
+
+```text
+Codex         → ~/.codex/.env（按需）             ┐
+Antigravity   → VS Code Remote Settings           ├→ Notebook 127.0.0.1:19080
+                                                  ┘        ↓ SSH RemoteForward
+                                                    Windows 本地 HTTP/Mixed 代理
+                                                           ↓
+                                                    各工具所需 HTTPS 服务
+```
+
+两个工具共享同一条经过验证的 SSH 反向转发，无需各自新增代理服务器或隧道。终端 curl 自动代理是否生效和远程扩展是否正常运行应分别验收。
+
 ## 9. 故障定位速查表
 
 | 现象 | 最可能的故障层 | 下一步 |
@@ -268,6 +343,8 @@ done
 | ss 无法识别 / curl -sS 参数报错 | 在 Windows 执行了 Linux 命令 | 切换到远程终端；Windows 使用 curl.exe |
 | curl -x 成功而不加 -x 失败 | 环境变量未加载或被覆盖 | 检查 .env、source、env |
 | curl 成功但 Codex 不工作 | 扩展宿主环境、认证或业务连接 | 第 8.1 节，按具体日志定位 |
+| Antigravity Couldn't load this view / ECONNREFUSED 127.0.0.1:12450 | 远程端使用了 Windows 代理端口 | 第 8.2 节：显式 curl 验证 19080，再设置 Remote Settings |
+| Antigravity 更新清单 HTTP 200 但面板失败 | 扩展代理配置、认证或其他启动环节 | 按错误定位，检查 Remote Settings 和实际扩展宿主 |
 
 ## 10. 每次重建后的验收清单
 
@@ -279,7 +356,8 @@ done
 - [ ] Notebook 19080 监听及显式代理 curl 成功。
 - [ ] ~/.codex/.env 正确保存、权限 600。
 - [ ] 当前 shell 自动代理测试通过。
-- [ ] Codex 实际登录并完成一次对话。
+- [ ] Codex 实际登录并完成一次对话（如需使用）。
+- [ ] Antigravity 更新清单显式代理测试成功，Remote Settings 指向 19080，并确认面板和实际使用正常（如需使用）。
 - [ ] 未公开私钥、Token、Cookie 或真实内网地址。
 
 实例被删除后，旧 IP、用户目录、远程扩展与代理文件可能丢失。保留在 Windows 的 SSH config 可以复用，但必须更新新地址并重新验证。Windows 代理停止或负责 RemoteForward 的 SSH 会话断开时，Notebook 的代理链路也会失效。
@@ -291,24 +369,28 @@ done
 ```text
 请先读取 GitHub 仓库 Judecoodingspace/LRCP 的
 docs/runbooks/notebook-ssh-codex-proxy.md，按照已验证的流程
-逐步协助我恢复 VS Code Remote-SSH、SakuraCat 反向代理及 Codex。
+逐步协助我恢复 VS Code Remote-SSH、SakuraCat 反向代理及 Codex / Antigravity。
 
 本次 Notebook IP：<填实际 IP>
 SSH 用户：<平台给出的用户；不清楚就核实>
 SSH 端口：<实际端口，通常为 22>
 Windows HTTP/Mixed 代理端口：<实际端口，如 12450>
 本地私钥路径：<实际路径或 ~/.ssh/id_rsa>
+需要恢复的工具：<Codex / Antigravity / 两者>
 当前状态/报错：<填已执行命令与脱敏输出>
 
 请一次只排查一个故障层，先验证再修改：
 Windows TCP → SSH 公钥 → Windows 本地代理 → VS Code 连接
-→ Notebook RemoteForward → .env 自动代理 → Codex 登录及对话。
+→ Notebook RemoteForward → 所需工具的代理配置及实际使用验证。
+Codex 按第 6–8.1 节；Antigravity 按第 8.2 节。
+Antigravity 若报 ECONNREFUSED 12450，先验证远端 19080，
+成功后检查 Remote Settings，不另建代理或改全局环境。
 每一步标明在 Windows PowerShell 还是 Notebook Linux 终端执行，
 给出可直接复制的命令、成功标志和失败后的分支。
 已经通过的环节不要重复修改；不要重新生成有效密钥，
 不要关闭主机指纹或 TLS 校验，不要直接重置系统配置，
 不要要求我上传 Token、Cookie、私钥或完整环境变量。
-最终以一次实际 Codex 对话成功作为恢复完成标准。
+最终以所需工具的实际登录（如需）及正常使用作为恢复完成标准。
 ```
 
 参考（官方文档入口；具体版本行为以实际安装环境为准）：
