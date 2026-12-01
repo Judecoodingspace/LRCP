@@ -35,3 +35,5 @@
 - [RD4-D4-R3-PREP｜物理来源与模型槽位析因准备](rd4-d4-r3-source-slot-disentanglement-prep.md) · **READY_FOR_MANUAL_SLOT_VALIDATION** · `RD4D4R3PREP_trGF8O` · [Issue #15](https://github.com/Judecoodingspace/LRCP/issues/15) · 200 条原序复用，正式新增 forward 0。
 
 - [RD4-D4-R3｜物理来源与模型槽位析因结果](rd4-d4-r3-source-slot-disentanglement-final.md) · **PASS** · `RD4D4R3PREP_trGF8O` · [Issue #16](https://github.com/Judecoodingspace/LRCP/issues/16) · 400 条正式记录，槽位均衡 AP70 +1.458836 个百分点。
+
+- [RD4-D3-R2-PREP｜MetaFlow 补偿强度与来源级干预](rd4-d3-r2-compensation-strength-prep.md) · **READY_FOR_MANUAL_STRENGTH_VALIDATION** · `RD4D3R2PREP_20261201_4KVCqI` · 560 条端点复用，新增完整 forward 0。
